@@ -7,3 +7,6 @@ spring:
     url: ${TEST_DB_URL:jdbc:postgresql://localhost:5433/scheduler_test}
     username: ${TEST_DB_USERNAME:scheduler_test}
     password: ${TEST_DB_PASSWORD:scheduler_test}
+  # No Docker here, so no Redis either: use an in-memory cache with the same cache names.
+  cache:
+    type: simple

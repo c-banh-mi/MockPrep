@@ -1,0 +1,66 @@
+%% MockPrep use-case diagram (Mermaid has no UML use-case type: actors are stick-figure nodes,
+%% use cases are rounded ovals inside the system boundary, dotted arrows are <<include>>).
+flowchart LR
+    customer["🧑 Customer<br/>(sam.dev, jordan.dev)"]
+    provider["🧑‍🏫 Provider / mentor<br/>(alice.mentor, ...)"]
+    admin["🛡️ Admin<br/>(admin)"]
+    visitor["👤 Visitor<br/>(not logged in)"]
+
+    subgraph system["MockPrep system"]
+        direction TB
+        uc_login(["Log in (JWT)"])
+        uc_browse(["Browse open slots<br/>(filter, paginate, Redis-cached)"])
+        uc_ask(["Ask policy / FAQ question<br/>(RAG, grounded answer; any logged-in role)"])
+        uc_book(["Book a slot"])
+        uc_cancel(["Cancel own appointment"])
+        uc_mine(["View my appointments"])
+        uc_chat(["Book / cancel by chat<br/>(Agent 1: booking agent)"])
+        uc_confirm(["Confirm proposed action"])
+        uc_slots(["Publish / remove availability slots"])
+        uc_booked(["View appointments booked with me"])
+        uc_metrics(["View metrics"])
+        uc_reminders(["Run reminder agent now"])
+        uc_notifs(["View notification log"])
+        uc_remind(["Send personalized reminders<br/>(Agent 2: hourly, autonomous)"])
+        uc_notify(["Send booking / cancel notification<br/>(outbox, retry, fallback)"])
+        uc_health(["Check health"])
+    end
+
+    scheduler["⏱️ Scheduler<br/>(@Scheduled clock)"]
+    gemini["☁️ Google Gemini<br/>(chat + embeddings)"]
+    notify["📨 Notification service<br/>(remote, mock)"]
+
+    visitor --- uc_login
+    visitor --- uc_browse
+    visitor --- uc_health
+
+    customer --- uc_browse
+    customer --- uc_book
+    customer --- uc_cancel
+    customer --- uc_mine
+    customer --- uc_chat
+    customer --- uc_ask
+
+    provider --- uc_slots
+    provider --- uc_booked
+    provider --- uc_ask
+
+    admin --- uc_metrics
+    admin --- uc_reminders
+    admin --- uc_notifs
+    admin --- uc_ask
+
+    scheduler --- uc_remind
+
+    uc_chat -. "include" .-> uc_confirm
+    uc_confirm -. "include" .-> uc_book
+    uc_confirm -. "include" .-> uc_cancel
+    uc_book -. "include" .-> uc_notify
+    uc_cancel -. "include" .-> uc_notify
+    uc_reminders -. "include" .-> uc_remind
+    uc_remind -. "include" .-> uc_notify
+
+    uc_chat --- gemini
+    uc_ask --- gemini
+    uc_remind --- gemini
+    uc_notify --- notify

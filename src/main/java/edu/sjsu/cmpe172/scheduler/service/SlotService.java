@@ -1,10 +1,12 @@
 package edu.sjsu.cmpe172.scheduler.service;
 
+import edu.sjsu.cmpe172.scheduler.config.CacheConfig;
 import edu.sjsu.cmpe172.scheduler.dto.PageResponse;
 import edu.sjsu.cmpe172.scheduler.dto.SlotDto;
 import edu.sjsu.cmpe172.scheduler.dto.SlotFilter;
 import edu.sjsu.cmpe172.scheduler.exception.NotFoundException;
 import edu.sjsu.cmpe172.scheduler.repository.SlotRepository;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +28,11 @@ public class SlotService {
     /**
      * Browse open slots with optional filters. {@code page} is zero-based and
      * translates to SQL {@code LIMIT size OFFSET page * size}.
+     * <p>
+     * Cached in Redis per filter + page (honors). Every write that changes which slots are open
+     * evicts the whole cache after it commits (see {@link CacheConfig}); the TTL bounds the rest.
      */
+    @Cacheable(cacheNames = CacheConfig.OPEN_SLOTS, key = "#filter + '|' + #page + '|' + #size")
     public PageResponse<SlotDto> findOpenSlots(SlotFilter filter, int page, int size) {
         if (page < 0) {
             throw new IllegalArgumentException("page must be >= 0");

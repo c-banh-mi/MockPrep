@@ -1,5 +1,6 @@
 package edu.sjsu.cmpe172.scheduler.service;
 
+import edu.sjsu.cmpe172.scheduler.config.CacheConfig;
 import edu.sjsu.cmpe172.scheduler.dto.AppointmentDto;
 import edu.sjsu.cmpe172.scheduler.exception.ConflictException;
 import edu.sjsu.cmpe172.scheduler.exception.ForbiddenException;
@@ -12,6 +13,7 @@ import edu.sjsu.cmpe172.scheduler.repository.AppointmentRepository;
 import edu.sjsu.cmpe172.scheduler.repository.SlotRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +63,7 @@ public class AppointmentService {
      * Owner-only cancel. Marks the appointment CANCELLED and reopens the slot in the same
      * transaction, so the slot is never left BOOKED with no active appointment (or vice versa).
      */
+    @CacheEvict(cacheNames = CacheConfig.OPEN_SLOTS, allEntries = true)   // after commit
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentDto cancel(AppUser customer, long appointmentId) {
         Appointment appt = appointments.findById(appointmentId)

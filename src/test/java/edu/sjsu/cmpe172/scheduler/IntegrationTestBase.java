@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -21,13 +22,13 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 /**
  * Shared setup for tests that run the whole app against a real PostgreSQL.
- * Every test starts from exactly the seed data, so tests cannot affect each other.
+ * Every test starts from exactly the seed data and an empty Redis cache, so tests cannot affect each other.
  * Notifications are off here; the Notification*IntegrationTest classes turn them on.
  * GEMINI_API_KEY is not set in tests, so the real Gemini beans are off (AiTestConfig adds stubs).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestcontainersConfig.class)
+@Import({TestcontainersConfig.class, RedisTestcontainersConfig.class})
 @TestPropertySource(properties = "notification.enabled=false")
 abstract class IntegrationTestBase {
 
@@ -43,6 +44,9 @@ abstract class IntegrationTestBase {
     @Autowired
     private DataSource dataSource;
 
+    @Autowired
+    protected CacheManager cacheManager;
+
     @BeforeEach
     void resetDatabase() {
         // CASCADE also empties notification_outbox (it references appointments).
@@ -51,6 +55,8 @@ abstract class IntegrationTestBase {
                 RESTART IDENTITY CASCADE
                 """).update();
         new ResourceDatabasePopulator(new ClassPathResource("seed.sql")).execute(dataSource);
+        // The reset above bypasses the services, so nothing evicted the slot cache: clear it here.
+        cacheManager.getCacheNames().forEach(name -> cacheManager.getCache(name).clear());
     }
 
     protected AppUser account(String username) {

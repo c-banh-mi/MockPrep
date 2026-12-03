@@ -17,6 +17,7 @@ flowchart LR
     agent2 <--> gemini
     rag <--> gemini
     repo --> db[("PostgreSQL")]
+    svc -.-> redis[("Redis (honors)<br/>@Cacheable slots<br/>@CacheEvict after commit")]
     outbox --- db
     relay --- db
     gw == "HTTP + X-Api-Key" ==> notify["Notification service<br/>(mock, separate system)"]

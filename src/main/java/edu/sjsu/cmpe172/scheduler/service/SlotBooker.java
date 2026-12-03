@@ -1,5 +1,6 @@
 package edu.sjsu.cmpe172.scheduler.service;
 
+import edu.sjsu.cmpe172.scheduler.config.CacheConfig;
 import edu.sjsu.cmpe172.scheduler.dto.BookingRequest;
 import edu.sjsu.cmpe172.scheduler.exception.ConflictException;
 import edu.sjsu.cmpe172.scheduler.exception.NotFoundException;
@@ -9,6 +10,7 @@ import edu.sjsu.cmpe172.scheduler.notification.NotificationOutbox;
 import edu.sjsu.cmpe172.scheduler.notification.NotificationType;
 import edu.sjsu.cmpe172.scheduler.repository.AppointmentRepository;
 import edu.sjsu.cmpe172.scheduler.repository.SlotRepository;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
@@ -47,6 +49,7 @@ public class SlotBooker {
      * @throws OptimisticLockingFailureException if another transaction changed the slot
      *         between our read and our update (the caller retries)
      */
+    @CacheEvict(cacheNames = CacheConfig.OPEN_SLOTS, allEntries = true)   // after commit
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public long bookOnce(long customerId, BookingRequest req) {
         Slot slot = slots.findById(req.slotId())

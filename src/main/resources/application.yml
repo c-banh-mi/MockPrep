@@ -44,6 +44,22 @@ spring:
         repository:
           jdbc:
             initialize-schema: never   # the table is created by schema.sql (see there)
+  # Honors: Redis cache for GET /api/slots (SlotService.findOpenSlots). PostgreSQL stays the source
+  # of truth: bookings never read the cache, and every booking / cancel / slot change evicts it.
+  cache:
+    type: ${CACHE_TYPE:redis}   # "none" turns caching off; tests without Docker use "simple"
+    cache-names: openSlots
+    redis:
+      time-to-live: 60s         # also bounds how long a slot that just started can still be listed
+      key-prefix: "mockprep:"
+      enable-statistics: true   # cache.gets{result=hit|miss} in /actuator/metrics
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Fail fast when Redis is down: the listing then falls back to PostgreSQL (CacheConfig).
+      timeout: 500ms
+      connect-timeout: 500ms
   task:
     execution:
       thread-name-prefix: notify-   # @Async notification threads show up as notify-1, notify-2 in logs
@@ -94,6 +110,9 @@ app:
       max-per-run: 20
 
 management:
+  health:
+    redis:
+      enabled: false   # Redis is optional (cache only); GET /health reports it as "cache" instead
   endpoints:
     web:
       exposure:

@@ -1,5 +1,6 @@
 package edu.sjsu.cmpe172.scheduler.service;
 
+import edu.sjsu.cmpe172.scheduler.config.CacheConfig;
 import edu.sjsu.cmpe172.scheduler.dto.CreateSlotRequest;
 import edu.sjsu.cmpe172.scheduler.dto.ProviderSlotDto;
 import edu.sjsu.cmpe172.scheduler.exception.ConflictException;
@@ -10,6 +11,7 @@ import edu.sjsu.cmpe172.scheduler.model.ServiceOffering;
 import edu.sjsu.cmpe172.scheduler.model.Slot;
 import edu.sjsu.cmpe172.scheduler.repository.ServiceOfferingRepository;
 import edu.sjsu.cmpe172.scheduler.repository.SlotRepository;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +45,7 @@ public class ProviderSlotService {
     }
 
     /** Creates an OPEN slot for one service; its length is the service's duration. */
+    @CacheEvict(cacheNames = CacheConfig.OPEN_SLOTS, allEntries = true)   // after commit
     @Transactional
     public ProviderSlotDto create(AppUser provider, CreateSlotRequest req) {
         long providerId = providerId(provider);
@@ -72,6 +75,7 @@ public class ProviderSlotService {
     }
 
     /** Soft-deletes one of the provider's own OPEN slots. Booked slots must be cancelled by the customer first. */
+    @CacheEvict(cacheNames = CacheConfig.OPEN_SLOTS, allEntries = true)   // after commit
     @Transactional
     public void remove(AppUser provider, long slotId) {
         long providerId = providerId(provider);

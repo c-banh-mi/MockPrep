@@ -1,4 +1,4 @@
-# MockPrep: PostgreSQL + Spring Boot API + Next.js frontend.
+# MockPrep: PostgreSQL + Redis (slot cache) + Spring Boot API + Next.js frontend.
 #   cp .env.example .env   (set DB_PASSWORD; add GEMINI_API_KEY for the AI features)
 #   docker compose up --build      -> http://localhost:3000 (web), http://localhost:8080 (API)
 name: mockprep
@@ -20,13 +20,27 @@ services:
       timeout: 3s
       retries: 10
 
+  # Honors: cache for GET /api/slots (Spring Cache). Optional: if it stops, the app reads PostgreSQL.
+  # Not published to the host; inspect with `docker compose exec redis redis-cli`.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # cache only, nothing to persist
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_started   # not service_healthy: the app must also start without Redis
     environment:
       DB_URL: jdbc:postgresql://db:5432/scheduler
+      REDIS_HOST: redis
       # Match the developer's local date. The JVM time zone becomes the DB session
       # time zone, which CURRENT_DATE in seed.sql and the date filter depend on.
       TZ: America/Los_Angeles

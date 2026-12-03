@@ -1,3 +1,57 @@
+# Final delivery: decisions log
+
+### Where things are (final requirement → code)
+| Requirement | Code / evidence |
+|---|---|
+| Spring Boot, layered (Controller → Service → Repository), SQL via JDBC | `controller/`, `service/`, `repository/` (`JdbcClient`, hand-written SQL), `schema.sql` |
+| Booking flow | `CustomerController` → `BookingService` → `SlotBooker`; frontend `app/slots`, `app/book`, `app/appointments` |
+| Double-booking prevention | `SlotBooker.bookOnce` (version-checked UPDATE, `@Transactional`), `uq_appt_active_slot`; `ConcurrentBookingTest`, `AgentBookingToolsTest` |
+| Role-based login (customer, provider/admin) | `SecurityConfig`, `JwtService`; roles CUSTOMER / PROVIDER / ADMIN; `AuthIntegrationTest`, `SecurityExposureTest` |
+| Mock remote call: commit first, then notify, fallback | `notification_outbox` + `NotificationRelay` (after commit) + `RestNotificationGateway` (timeouts, retry) + `mocknotify/`; `NotificationDownIntegrationTest` |
+| Logging, health endpoint, metric | SLF4J logs, `HealthController` (`/health`), `scheduler.booking`, `scheduler.notifications`, `scheduler.ai.reminders`, `cache.gets` |
+| Docker and CI | `Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` (db, redis, app, web), `.github/workflows/ci.yml` |
+| Two AI agents + RAG | `ai/agent/BookingAgent`, `ai/reminder/ReminderAgent`, `ai/knowledge/` |
+| README with build/run, passing tests | `README.md`; `mvn -B verify` = 153 tests, `docs/final-test-output.txt` |
+| Use-case diagram (report) | `docs/use-case-diagram.{mmd,png}` |
+| **Honors: Redis + Spring Cache** | `config/CacheConfig`, `SlotService.findOpenSlots` (`@Cacheable`), `@CacheEvict` on `SlotBooker.bookOnce`, `AppointmentService.cancel`, `ProviderSlotService.create/remove`; `SlotCacheIntegrationTest`, `RedisDownIntegrationTest` |
+
+### Decisions
+1. **What is cached:** the open-slot listing (`SlotService.findOpenSlots`), the method behind `GET /api/slots` and
+   the agent's `checkAvailability`. The key is filter + page + size. Single-slot lookups (`/api/slots/{id}`, the
+   booking page) are not cached: they are cheap and must be exact before a booking.
+2. **Evict everything (`allEntries = true`) on each write.** A booking changes every page and filter that lists the
+   slot. Working out exactly which keys to evict is error-prone, and the listing is rebuilt with a single query.
+3. **Evict after the commit (transaction-aware cache manager).** `@CacheEvict` on a `@Transactional` method would
+   otherwise run before the commit. A reader arriving between the eviction and the commit would read the old rows
+   and cache them again, leaving the listing stale until the TTL.
+4. **Also evict on provider slot create/remove.** The honors text names booking and cancellation; slot create and
+   remove change availability too, so they evict as well.
+5. **Booking never reads the cache.** Double-booking prevention stays entirely in PostgreSQL (version-checked UPDATE +
+   partial unique index). `SlotCacheIntegrationTest.failedBookingStillCannotDoubleBookEvenIfTheCacheIsStale`
+   checks this.
+6. **Redis is optional.** A `CacheErrorHandler` turns cache errors into log warnings and the method reads
+   PostgreSQL; Redis timeouts are 500 ms. Compose starts the app after Redis *starts* (not after it is healthy),
+   and actuator's Redis health indicator is off, so a cache outage never marks the app DOWN. `/health` reports it
+   under `cache`.
+7. **TTL 60 s** as a safety net for changes that do not go through the services (direct SQL, a slot whose start
+   time passes). The cache is also cleared on startup, because `seed.sql` may add slots.
+8. **JDK serialization** of the cached `PageResponse<SlotDto>` (records marked `Serializable`). It keeps exact Java
+   types without Jackson type metadata. An entry from an older build that fails to deserialize counts as a miss
+   (error handler) and is replaced.
+9. **Tests use a real Redis** (Testcontainers `redis:7-alpine`, `RedisTestcontainersConfig`). `IntegrationTestBase`
+   clears the cache after resetting the database with SQL, because that reset bypasses the services. The
+   `localdb` profile (no Docker) uses an in-memory cache.
+10. **Statistics on** (`spring.cache.redis.enable-statistics`), so `cache.gets` hit/miss counts appear in
+    `/actuator/metrics` for the demo.
+
+### Verified (2026-12-03)
+- `mvn -B verify`: 153 tests, 0 failures (Testcontainers PostgreSQL + Redis).
+- `docker compose up --build`: four services healthy. Live checks: a second `GET /api/slots` is a hit; booking
+  removes the Redis key; with `docker compose stop redis`, `/api/slots` → 200 from PostgreSQL (about 1 s) and
+  `/health` → UP with cache DOWN; after `start redis`, cache UP again. Six parallel bookings of one slot → one 201,
+  five 409, one row in the database. Notification stub DOWN → cancel answered in 40 ms, outbox PENDING, `/health`
+  DEGRADED; stub UP → delivered, `/health` UP.
+
 # Milestone 4: decisions log
 
 ### Where things are

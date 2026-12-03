@@ -1,0 +1,23 @@
+MockPrep final test run: mvn -B verify (Testcontainers PostgreSQL 16 + Redis 7), 2026-12-03 01:39 PST
+
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.785 s  SlotServiceTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.93 s  NotificationIntegrationTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.102 s  NotificationSenderTest
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.612 s  AiFeaturesIntegrationTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.129 s  AppointmentServiceTest
+Tests run: 32, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.799 s  SecurityExposureTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s  FallbackChatModelTest
+Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.078 s  AgentBookingToolsTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.594 s  NotificationDownIntegrationTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.073 s  NotificationRelayTest
+Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.486 s  BookingFlowIntegrationTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.206 s  RedisDownIntegrationTest
+Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.049 s  AuthIntegrationTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.329 s  SlotCacheIntegrationTest
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.728 s  ConcurrentBookingTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.242 s  ApiIntegrationTest
+Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.217 s  BookingServiceTest
+Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.068 s  ProviderSlotServiceTest
+
+Total: Tests run: 153, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS

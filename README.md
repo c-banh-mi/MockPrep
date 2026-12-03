@@ -7,10 +7,11 @@ coding, system-design and behavioral mock interviews with mentors; mentors publi
 transactional booking core it runs **two AI agents and a retrieval-augmented help desk**, built with
 **Spring AI + Google Gemini**.
 
-Built for SJSU CMPE 172 (Enterprise Software Platforms), Fall 2026, in four milestones.
+Built for SJSU CMPE 172 (Enterprise Software Platforms), Fall 2026, in four milestones plus a final delivery
+(with the optional Redis caching honors feature).
 
 **Stack:** Java 21 · Spring Boot 3.5 · Spring Security (JWT) · Spring AI 1.1 + Gemini · PostgreSQL 16 (plain JDBC,
-hand-written SQL) · Next.js 16 + React 19 + TypeScript · Docker Compose · GitHub Actions · Testcontainers
+hand-written SQL) · Redis 7 (Spring Cache) · Next.js 16 + React 19 + TypeScript · Docker Compose · GitHub Actions · Testcontainers
 
 ## AI and agentic features
 
@@ -34,6 +35,7 @@ the tests use stand-in models, so CI never calls the real API.
 | **M2** Booking core | Login + role-based access, browse/book/cancel, provider slots, optimistic locking with a retry loop, concurrency test (two threads, one slot) | [PDF](docs/CMPE172_Milestone2_Report.pdf) | [video](https://drive.google.com/file/d/10eYO288ZeQLtlxiJdYc3K5R9Ii3TWqV-/view?usp=sharing) |
 | **M3** Distribution & operations | Notification service boundary (gateway, timeout, retry, fallback, idempotency), `/health`, metrics, logging, Docker health check, CI | [PDF](docs/CMPE172_Milestone3_Report.pdf) | [video](https://drive.google.com/file/d/1OmLJ7df6l5PLxmGjS5zRz7_moh1DLNOu/view?usp=sharing) |
 | **M4** Enterprise AI | Two Gemini agents, RAG Q&A, JWT auth, Next.js frontend, transactional outbox (fixes the two M3 review findings), mock-service API key | [PDF](docs/CMPE172_Milestone4_Report.pdf) | [video](https://youtu.be/mxX4EAlQFxE) |
+| **Final** System delivery | All milestones integrated; **honors: Redis cache** for available slots (`@Cacheable`, evicted after every booking, cancel and slot change; app keeps working if Redis is down); use-case diagram | added at submission | added at submission |
 
 ## Architecture
 
@@ -57,6 +59,7 @@ flowchart LR
     agent2 <--> gemini
     rag <--> gemini
     repo --> db[("PostgreSQL")]
+    svc -. "@Cacheable slots /<br/>@CacheEvict after commit" .-> redis[("Redis<br/>cache only")]
     outbox --- db
     relay --- db
     gw == "HTTP + X-Api-Key" ==> notify["Notification service<br/>(mock, separate system)"]
@@ -65,7 +68,7 @@ flowchart LR
 **Layers:** Controller → Service → Repository (JDBC) → PostgreSQL. Controllers return DTOs, never rows. Agents are
 another client of the service layer, not a shortcut around it.
 
-Design docs: [architecture](docs/architecture-diagram.png) · [agent turn sequence](docs/agent-sequence.png) · [notification boundary + outbox](docs/distribution-diagram.png) ·
+Design docs: [use cases](docs/use-case-diagram.png) · [architecture](docs/architecture-diagram.png) · [agent turn sequence](docs/agent-sequence.png) · [notification boundary + outbox](docs/distribution-diagram.png) ·
 [ER diagram](docs/er-diagram.png) · [relational schema](docs/relational-schema.md) ·
 [booking sequence](docs/booking-sequence.png) · [block diagram](docs/block-diagram.png) ·
 [wireframes](docs/wireframes.pdf) (Mermaid sources next to each PNG)
@@ -77,6 +80,9 @@ cp .env.example .env          # set DB_PASSWORD; add GEMINI_API_KEY for the AI f
 docker compose up --build     # web http://localhost:3000, API http://localhost:8080
 ```
 
+Services: `db` (PostgreSQL), `redis` (slot cache), `app` (Spring Boot), `web` (Next.js). Check with
+`docker compose ps` and `curl localhost:8080/health`.
+
 Seeded accounts (password `password123`): customers `sam.dev`, `jordan.dev`; mentors `alice.mentor`,
 `raj.mentor`, `maria.mentor`; admin `admin`. Data persists in the `pgdata` volume; `docker compose down -v`
 resets it (seed slots are created relative to the day the database is first seeded).
@@ -84,7 +90,7 @@ resets it (seed slots are created relative to the day the database is first seed
 ### Local development
 
 ```bash
-docker compose up -d db
+docker compose up -d db redis
 export $(grep -v '^#' .env | xargs)
 mvn spring-boot:run                       # API on :8080
 cd frontend && npm install && npm run dev # web on :3000 (forwards /api to :8080)
@@ -102,6 +108,8 @@ Prerequisites: JDK 21, Maven 3.9+, Node 20.9+, Docker.
 | `GEMINI_FALLBACK_MODEL` | Models tried in order when the primary fails, default `gemini-3.1-flash-lite,gemini-3.8-flash` | default |
 | `JWT_SECRET` | HS256 signing key, base64, 32+ bytes (`openssl rand -base64 32`) | random per start |
 | `NOTIFICATION_API_KEY` | Shared key between the scheduler and the notification service | random per start |
+| `REDIS_HOST` (`REDIS_PORT`) | Redis for the slot cache (Compose sets `redis`) | `localhost:6379`; if unreachable, slots are read from PostgreSQL |
+| `CACHE_TYPE` | `redis`, or `none` to switch caching off | `redis` |
 
 **Model choice.** `gemini-3.8-flash` is the newest Flash model on the Gemini API, but on 2026-11-17 it answered most
 requests with `503 high demand` (free tier). `gemini-3.5-flash-lite` answered every call in about a second and handles
@@ -153,6 +161,23 @@ that context.
 - **Protected service:** every `/mock-notify/**` request (send, read messages, admin mode switch) needs the
   `X-Api-Key` header, or it gets 401. The key is compared in constant time.
 
+## Honors: Redis caching of available slots
+
+- **Cache:** `SlotService.findOpenSlots` (behind `GET /api/slots`, also used by the booking agent's
+  `checkAvailability` tool) is `@Cacheable("openSlots")`, keyed by filter + page + size, stored in Redis
+  (`mockprep:openSlots::…`, TTL 60 s).
+- **Eviction:** `@CacheEvict(allEntries = true)` on every write that changes which slots are open: booking
+  (`SlotBooker.bookOnce`), cancel (`AppointmentService.cancel`), provider slot create/remove. The cache manager is
+  **transaction-aware**, so the eviction happens *after the commit*. Evicting before the commit would let a
+  concurrent reader cache the old rows again. Writes by the agent go through the same services, so they evict too.
+- **Source of truth:** booking never reads the cache. The version-checked `UPDATE` and the unique index in
+  PostgreSQL decide who gets a slot; a stale listing can at worst show a slot that then answers 409.
+- **Redis is optional:** a `CacheErrorHandler` logs cache errors and falls back to PostgreSQL (500 ms timeouts).
+  `/health` shows `"cache": {"status": "DOWN", "fallback": "PostgreSQL"}` while the app stays `UP`.
+- **Observability:** `cache.gets{cache=openSlots,result=hit|miss}` in `/actuator/metrics` (ADMIN).
+- Code: `config/CacheConfig.java`, `service/SlotService.java`; tests: `SlotCacheIntegrationTest`,
+  `RedisDownIntegrationTest`.
+
 ## Security
 
 - **JWT:** `POST /api/auth/login` checks the BCrypt hash and returns an HS256-signed token (`sub`, `uid`, `roles`,
@@ -189,8 +214,8 @@ that context.
 | POST | `/api/assistant/ask` | logged in | `{"question"}` → `{answer, sources}` (RAG) |
 | POST | `/api/admin/agents/reminders/run` | ADMIN | Run the autonomous agent now |
 | GET | `/api/admin/notifications` | ADMIN | Latest outbox rows |
-| GET | `/health` | anyone | Database + notification status (503 if the database is down) |
-| GET | `/actuator/metrics/{scheduler.booking\|scheduler.notifications\|scheduler.ai.reminders}` | ADMIN | Metrics |
+| GET | `/health` | anyone | Database, notification and cache status (503 if the database is down) |
+| GET | `/actuator/metrics/{scheduler.booking\|scheduler.notifications\|scheduler.ai.reminders\|cache.gets}` | ADMIN | Metrics |
 
 Example:
 ```bash
@@ -211,7 +236,7 @@ curl -s -X POST localhost:8080/api/assistant/chat -H "Authorization: Bearer $TOK
 
 ## Tests
 
-`mvn -B verify` runs 145 tests against a real PostgreSQL (Testcontainers). Without Docker:
+`mvn -B verify` runs 153 tests against a real PostgreSQL and Redis (Testcontainers). Without Docker:
 `mvn test -Dspring.profiles.active=localdb` against a throwaway local database.
 
 | Test | Covers |
@@ -220,6 +245,8 @@ curl -s -X POST localhost:8080/api/assistant/chat -H "Authorization: Bearer $TOK
 | `AiFeaturesIntegrationTest` | Reminder agent (LLM prompt contains the appointment and the RAG tips, queued once, scheduled + manual run at the same time → one reminder, appointment cancelled while the LLM writes → nothing sent, LLM failure retried later, stored in the outbox during an outage), admin-only trigger, RAG answer with sources, chat memory persisted per user, per-user AI rate limit |
 | `SecurityExposureTest` | The M3 "public endpoint" finding applied to the whole API: 17 endpoints reject anonymous callers, a 9-case role matrix returns 403, metrics/env not public, expired / foreign-key / forged tokens rejected, role changes and deleted accounts take effect immediately, no cross-customer data, no stack traces |
 | `FallbackChatModelTest` | Gemini overloaded → fallback models in order; circuit breaker skips the failing primary |
+| `SlotCacheIntegrationTest` | **Honors:** Redis is used, second read is a cache hit, booking / cancel / provider create+remove evict, a stale cache still cannot cause a double booking, `/health` shows Redis UP |
+| `RedisDownIntegrationTest` | **Honors:** no Redis → slots listed and booked from PostgreSQL, `/health` UP with cache DOWN |
 | `ConcurrentBookingTest` | Two threads book one slot; exactly one succeeds |
 | `NotificationIntegrationTest` | Real HTTP to the mock: one message per book/cancel, **in order after an outage**, **delivered after a simulated crash**, timeout without duplicate, **mock rejects calls without the API key** |
 | `NotificationDownIntegrationTest` | Booking/cancel succeed with the service down; `/health` DEGRADED |
@@ -247,12 +274,17 @@ frontend (TypeScript strict) and builds both Docker images on every push.
   the app is unaffected) and the reminder agent retries in the next run. A 30-60 s answer is possible while the
   primary model is timing out.
 - The AI rate limit is per JVM, in memory.
+- While Redis is down, each slot listing waits for two 500 ms Redis timeouts (about 1 s) before reading
+  PostgreSQL. A circuit breaker would skip Redis for a while after the first failure.
+- The slot cache can list a slot for up to 60 s after its start time passes, or after a change made directly in
+  the database (not through the app). Booking it is still refused, because booking reads PostgreSQL.
 
 ## Repository layout
 
 ```
 src/main/java/edu/sjsu/cmpe172/scheduler/
   controller/  service/  repository/  model/  dto/  exception/   layered core
+  config/        Redis cache (honors), runtime defaults
   security/      JWT issue/verify, RBAC
   notification/  outbox, relay, sender, gateway       mocknotify/  the mock notification service
   ai/agent/      Agent 1 (tools, sessions)            ai/reminder/ Agent 2

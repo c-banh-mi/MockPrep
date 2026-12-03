@@ -1,5 +1,6 @@
 package edu.sjsu.cmpe172.scheduler.dto;
 
+import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -12,5 +13,5 @@ public record SlotDto(
         int durationMinutes,
         BigDecimal price,
         LocalDateTime startTime,
-        LocalDateTime endTime) {
+        LocalDateTime endTime) implements Serializable {
 }
